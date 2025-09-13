@@ -2,7 +2,7 @@
 
 ## Status Log
 
-- [ ] M1: Compositor & UI Skeleton — Not started
+- [x] M1: Compositor & UI Skeleton — Completed
 - [ ] M2: VM + Plasma Demo — Not started
 - [ ] M3: Editors — Not started
 - [ ] M4: Pi Deploy & Tuning — Not started
@@ -20,11 +20,11 @@
 
 ### M1 Checklist
 
-- [ ] SDL2 window + renderer/texture
-- [ ] Backbuffer RGBA8888 at 1280×720
-- [ ] IMGUI primitives (button, label, slider)
-- [ ] Text rendering with bitmap font
-- [ ] Window creation/move/close
+- [x] SDL2 window + renderer/texture
+- [x] Backbuffer RGBA8888 at 1280×720
+- [x] IMGUI primitives (button, label, slider)
+- [x] Text rendering with bitmap font
+- [x] Window creation/move/close
 
 ### M2 Checklist
 
