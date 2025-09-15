@@ -4,10 +4,12 @@ const c = @cImport({
     @cInclude("SDL.h");
 });
 
-const wm = @import("./ui/wm.zig");
-const imgui = @import("./ui/imgui.zig");
-const panels = @import("./ui/panels.zig");
+const ui_manager = @import("./ui/ui_manager.zig");
+const elements = @import("./ui/elements.zig");
 const performance = @import("./ui/performance.zig");
+const gfx_color = @import("./gfx/color.zig");
+const canvas = @import("./gfx/canvas.zig");
+const drawing = @import("./gfx/drawing.zig");
 
 const Width = 1280;
 const Height = 720;
@@ -25,36 +27,7 @@ fn packARGB(a: u8, r: u8, g: u8, b: u8) u32 {
     return (@as(u32, a) << 24) | (@as(u32, r) << 16) | (@as(u32, g) << 8) | @as(u32, b);
 }
 
-fn clearBackbuffer(bb: []u32, color: u32) void {
-    @memset(std.mem.sliceAsBytes(bb), 0);
-    // Fill 32-bit color quickly
-    var i: usize = 0;
-    while (i < bb.len) : (i += 1) bb[i] = color;
-}
-
-fn drawRect(bb: []u32, w: usize, h: usize, x: i32, y: i32, rw: u32, rh: u32, color: u32) void {
-    var yy: u32 = 0;
-    while (yy < rh) : (yy += 1) {
-        const sy = y + @as(i32, @intCast(yy));
-        if (sy < 0 or sy >= @as(i32, @intCast(h))) continue;
-        const row = bb[@as(usize, @intCast(sy)) * w .. (@as(usize, @intCast(sy)) + 1) * w];
-        var xx: u32 = 0;
-        while (xx < rw) : (xx += 1) {
-            const sx = x + @as(i32, @intCast(xx));
-            if (sx < 0 or sx >= @as(i32, @intCast(w))) continue;
-            row[@as(usize, @intCast(sx))] = color;
-        }
-    }
-}
-
-fn drawRectOutline(bb: []u32, w: usize, h: usize, x: i32, y: i32, rw: u32, rh: u32, color: u32) void {
-    // Top and bottom
-    drawRect(bb, w, h, x, y, rw, 1, color);
-    drawRect(bb, w, h, x, y + @as(i32, @intCast(rh - 1)), rw, 1, color);
-    // Left and right
-    drawRect(bb, w, h, x, y, 1, rh, color);
-    drawRect(bb, w, h, x + @as(i32, @intCast(rw - 1)), y, 1, rh, color);
-}
+// These functions are now available in the drawing module
 
 fn blitPal8ToARGB(dst: []u32, dst_w: usize, dst_h: usize, dst_x: usize, dst_y: usize, src: []const u8, src_w: usize, src_h: usize, scale: usize, palette: []const u32) void {
     var y: usize = 0;
@@ -83,14 +56,8 @@ pub fn main() !void {
     var gpa = std.heap.page_allocator;
 
     // Initialize UI systems
-    var backplane = wm.Backplane.init(gpa);
-    defer backplane.deinit();
-
-    var gui = imgui.IMGUI.init(gpa);
-    defer gui.deinit();
-
-    var panel_system = panels.PanelSystem.init(gpa);
-    defer panel_system.deinit();
+    var ui = ui_manager.UIManager.init(gpa);
+    defer ui.deinit();
 
     var perf_overlay = performance.PerformanceOverlay.init(gpa);
     defer perf_overlay.deinit();
@@ -122,15 +89,110 @@ pub fn main() !void {
 
     // VM preview will be implemented in M2
 
-    // Create initial panels
-    _ = try panel_system.addPanel(.project, 8, 8, 280, 200, "Project");
-    _ = try panel_system.addPanel(.vm_preview, 8, 220, 280, 200, "VM Preview");
-    _ = try panel_system.addPanel(.console, 8, 432, 280, 280, "Console");
-    _ = try panel_system.addPanel(.script_editor, 300, 8, 680, 400, "ScriptBook");
-    _ = try panel_system.addPanel(.pixel_editor, 300, 420, 680, 292, "PixelBench");
+    // Create initial panels using the new vtable-based element system
+    var project_panel = try gpa.create(elements.Panel);
+    defer gpa.destroy(project_panel);
+    project_panel.* = elements.Panel.init(gpa, ui.generateId(), 8, 8, 280, 200, "Project");
+    var project_element = elements.Element{
+        .vtable = &elements.Panel.vtable,
+        .data = @ptrCast(project_panel),
+        .element = &project_panel.element,
+    };
+    try ui.addElement(&project_element);
+
+    var vm_preview_panel = try gpa.create(elements.Panel);
+    defer gpa.destroy(vm_preview_panel);
+    vm_preview_panel.* = elements.Panel.init(gpa, ui.generateId(), 8, 220, 280, 200, "VM Preview");
+    var vm_preview_element = elements.Element{
+        .vtable = &elements.Panel.vtable,
+        .data = @ptrCast(vm_preview_panel),
+        .element = &vm_preview_panel.element,
+    };
+    try ui.addElement(&vm_preview_element);
+
+    var console_panel = try gpa.create(elements.Panel);
+    defer gpa.destroy(console_panel);
+    console_panel.* = elements.Panel.init(gpa, ui.generateId(), 8, 432, 280, 280, "Console");
+    var console_element = elements.Element{
+        .vtable = &elements.Panel.vtable,
+        .data = @ptrCast(console_panel),
+        .element = &console_panel.element,
+    };
+    try ui.addElement(&console_element);
+
+    var script_editor_panel = try gpa.create(elements.Panel);
+    defer gpa.destroy(script_editor_panel);
+    script_editor_panel.* = elements.Panel.init(gpa, ui.generateId(), 300, 8, 680, 400, "ScriptBook");
+    var script_editor_element = elements.Element{
+        .vtable = &elements.Panel.vtable,
+        .data = @ptrCast(script_editor_panel),
+        .element = &script_editor_panel.element,
+    };
+    try ui.addElement(&script_editor_element);
+
+    var pixel_editor_panel = try gpa.create(elements.Panel);
+    defer gpa.destroy(pixel_editor_panel);
+    pixel_editor_panel.* = elements.Panel.init(gpa, ui.generateId(), 300, 420, 680, 292, "PixelBench");
+    var pixel_editor_element = elements.Element{
+        .vtable = &elements.Panel.vtable,
+        .data = @ptrCast(pixel_editor_panel),
+        .element = &pixel_editor_panel.element,
+    };
+    try ui.addElement(&pixel_editor_element);
 
     // Create a test window
-    _ = try backplane.createWindow(400, 100, 400, 300, "Test Window", wm.WindowFlags{ .resizable = true });
+    var test_window = try gpa.create(elements.Window);
+    defer gpa.destroy(test_window);
+    test_window.* = elements.Window.init(gpa, ui.generateId(), 400, 100, 400, 300, "Test Window");
+    var test_window_element = elements.Element{
+        .vtable = &elements.Window.vtable,
+        .data = @ptrCast(test_window),
+        .element = &test_window.element,
+    };
+
+    // Add children to the window first (accounting for 24px title bar)
+    var test_button = try gpa.create(elements.Button);
+    defer gpa.destroy(test_button);
+    test_button.* = elements.Button.init(gpa, ui.generateId(), 10, 54, 80, 24, "Test Button"); // 30 + 24 = 54
+    var test_button_element = elements.Element{
+        .vtable = &elements.Button.vtable,
+        .data = @ptrCast(test_button),
+        .element = &test_button.element,
+    };
+
+    var test_slider = try gpa.create(elements.Slider);
+    defer gpa.destroy(test_slider);
+    test_slider.* = elements.Slider.init(gpa, ui.generateId(), 10, 84, 100, 20, 0.5, 0.0, 1.0); // 60 + 24 = 84
+    var test_slider_element = elements.Element{
+        .vtable = &elements.Slider.vtable,
+        .data = @ptrCast(test_slider),
+        .element = &test_slider.element,
+    };
+
+    try test_window_element.element.addChild(&test_button_element);
+    try test_window_element.element.addChild(&test_slider_element);
+
+    // Add the window to root elements (now with children)
+    try ui.addElement(&test_window_element);
+
+    // Example: Define custom event types (completely extensible!)
+    const CustomEventTypes = struct {
+        pub const MY_CUSTOM_EVENT: u32 = elements.InputEventTypes.USER_DEFINED_START + 1;
+        pub const ANOTHER_EVENT: u32 = elements.InputEventTypes.USER_DEFINED_START + 2;
+    };
+
+    // Example: Subscribe to generic input events
+    const handleInputEvent = struct {
+        fn handler(context: *anyopaque, event: elements.Event) void {
+            _ = context;
+            std.debug.print("Input event received! Type: 0x{x}, Source: {d}\n", .{ event.type_id, event.source_id });
+        }
+    }.handler;
+
+    // Subscribe to generic pointer events - any element can emit these
+    try ui.subscribe(elements.InputEventTypes.POINTER_UP, handleInputEvent, @ptrFromInt(0x1234));
+    try ui.subscribe(elements.InputEventTypes.POINTER_MOVE, handleInputEvent, @ptrFromInt(0x5678));
+    try ui.subscribe(CustomEventTypes.MY_CUSTOM_EVENT, handleInputEvent, @ptrFromInt(0x9ABC));
 
     var running = true;
     var last_ticks: u32 = c.SDL_GetTicks();
@@ -138,7 +200,6 @@ pub fn main() !void {
     var mouse_x: i32 = 0;
     var mouse_y: i32 = 0;
     var mouse_down: bool = false;
-    var slider_value: f32 = 0.5;
 
     // Get actual window size for coordinate scaling
     var actual_width: c_int = 0;
@@ -170,8 +231,7 @@ pub fn main() !void {
                     // Transform mouse coordinates from actual window size to internal coordinate system
                     mouse_x = @as(i32, @intFromFloat(@as(f32, @floatFromInt(ev.motion.x)) / scale_x));
                     mouse_y = @as(i32, @intFromFloat(@as(f32, @floatFromInt(ev.motion.y)) / scale_y));
-                    backplane.handleMouseMove(mouse_x, mouse_y);
-                    panel_system.handleMouseMove(mouse_x, mouse_y);
+                    ui.handleMouseMove(mouse_x, mouse_y);
                 },
                 c.SDL_MOUSEBUTTONDOWN => {
                     if (ev.button.button == c.SDL_BUTTON_LEFT) {
@@ -179,15 +239,13 @@ pub fn main() !void {
                         // Transform mouse coordinates from actual window size to internal coordinate system
                         const scaled_x = @as(i32, @intFromFloat(@as(f32, @floatFromInt(ev.button.x)) / scale_x));
                         const scaled_y = @as(i32, @intFromFloat(@as(f32, @floatFromInt(ev.button.y)) / scale_y));
-                        backplane.handleMouseDown(scaled_x, scaled_y);
-                        panel_system.handleMouseDown(scaled_x, scaled_y);
+                        ui.handleMouseDown(scaled_x, scaled_y);
                     }
                 },
                 c.SDL_MOUSEBUTTONUP => {
                     if (ev.button.button == c.SDL_BUTTON_LEFT) {
                         mouse_down = false;
-                        backplane.handleMouseUp();
-                        panel_system.handleMouseUp();
+                        ui.handleMouseUp(mouse_x, mouse_y);
                     }
                 },
                 else => {},
@@ -202,43 +260,20 @@ pub fn main() !void {
         // Update performance overlay
         perf_overlay.update(now);
 
-        // Begin IMGUI frame
-        gui.beginFrame(mouse_x, mouse_y, mouse_down);
-
         // VM preview animation will be implemented in M2
 
         // Compose editor backbuffer
-        clearBackbuffer(backbuffer, packARGB(0xFF, 0x12, 0x14, 0x18)); // dark slate
+        const dark_slate = gfx_color.Color{ .r = 0x12, .g = 0x14, .b = 0x18, .a = 0xFF };
+        var canvas_obj = canvas.Canvas.init(backbuffer, Width, Height);
+        canvas_obj.clear(dark_slate.packARGB()); // dark slate
 
-        // Render panels
-        panel_system.render(backbuffer, Width, Height, &gui);
-
-        // Render windows
-        for (backplane.windows.items) |*win| {
-            // Draw window background
-            drawRect(backbuffer, Width, Height, win.x, win.y, win.width, win.height, packARGB(0xFF, 0x2A, 0x2A, 0x2A));
-
-            // Draw window title bar
-            drawRect(backbuffer, Width, Height, win.x, win.y, win.width, 24, packARGB(0xFF, 0x40, 0x40, 0x40));
-
-            // Draw window title
-            gui.label(backbuffer, Width, Height, win.x + 8, win.y + 4, win.title, packARGB(0xFF, 0xFF, 0xFF, 0xFF));
-
-            // Draw window border
-            drawRectOutline(backbuffer, Width, Height, win.x, win.y, win.width, win.height, packARGB(0xFF, 0x60, 0x60, 0x60));
-
-            // Draw some test content in the window
-            if (gui.button(backbuffer, Width, Height, win.x + 10, win.y + 30, 80, 24, "Test Button")) {
-                std.debug.print("Button clicked!\n", .{});
-            }
-
-            _ = gui.slider(backbuffer, Width, Height, win.x + 10, win.y + 60, 100, 20, &slider_value, 0.0, 1.0);
-        }
+        // Render UI using the new component system
+        ui.render(backbuffer, Width, Height);
 
         // VM preview will be moved to VM preview panel in M2
 
         // Render performance overlay
-        perf_overlay.render(backbuffer, Width, Height, &gui);
+        perf_overlay.render(backbuffer, Width, Height);
 
         // Upload backbuffer to SDL texture
         var pitch: c_int = 0;
